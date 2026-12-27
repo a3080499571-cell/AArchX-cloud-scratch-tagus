@@ -1,0 +1,240 @@
+name: android-compile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+          add-to-path: false
+
+      - name: Build libocerz.so for Android (bionic)
+        run: bash scripts/build-android.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/out"
+
+      - name: Build Android smoke tests (bionic)
+        run: |
+          ndk="${{ steps.ndk.outputs.ndk-path }}"
+          cc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          "$cc" -target aarch64-linux-android24 -O2 -o out/smoke_android tests/android/smoke_android.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/smoke_exec tests/android/smoke_exec.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/run_hello tests/android/run_hello.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_tso tests/android/test_tso.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_tso_mt tests/android/test_tso_mt.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/run_thr tests/android/run_thr.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_bridge tests/android/test_bridge.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_imports tests/android/test_imports.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_bulk tests/android/test_bulk.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_objc tests/android/test_objc.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_objc_fe tests/android/test_objc_fe.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_objc_cls tests/android/test_objc_cls.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_objc_order tests/android/test_objc_order.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_mmap tests/android/test_mmap.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_io tests/android/test_io.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_ptr2 tests/android/test_ptr2.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_dylib_run tests/android/test_dylib_run.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -c tests/android/src/host_vfmt_stub.s -o out/host_vfmt_stub.o
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_vararg tests/android/test_vararg.c out/host_vfmt_stub.o -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -c tests/android/src/host_va1_stub.s -o out/host_va1_stub.o
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_va1 tests/android/test_va1.c out/host_va1_stub.o -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_objc_class tests/android/test_objc_class.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_objc_super tests/android/test_objc_super.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_objc_stret tests/android/test_objc_stret.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_mmapfile tests/android/test_mmapfile.c -ldl
+          "$cc" -target aarch64-linux-android24 -O2 -o out/test_dirent tests/android/test_dirent.c -ldl
+
+      - name: Inspect the shared library
+        run: |
+          SO=out/libocerz.so
+          ls -l "$SO"
+          readelf -h "$SO" | grep -E "Class|Machine|Type"
+          echo "--- undefined ocerz/m32 symbols (must be 0) ---"
+          nm -D --undefined-only "$SO" 2>/dev/null | grep -cE " (ocerz_|m32_)" || true
+          echo "--- exported entry points ---"
+          nm -D --defined-only "$SO" 2>/dev/null | grep -E "ocerz_jit_create|ocerz_jit_step|ocerz_load_image|ocerz_vm_init|ocerz_android_run|ocerz_android_entry|ocerz_cpu_reset" | head
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-aarchx
+          path: |
+            out/libocerz.so
+            out/smoke_android
+            out/smoke_exec
+            out/run_hello
+            out/test_tso
+            out/test_tso_mt
+            out/run_thr
+            out/test_bridge
+            out/test_imports
+            out/test_bulk
+            out/test_objc
+            out/test_objc_fe
+            out/test_objc_cls
+            out/test_objc_order
+            out/test_mmap
+            out/test_io
+            out/test_ptr2
+            out/test_dylib_run
+            out/test_vararg
+            out/test_va1
+            out/test_objc_class
+            out/test_objc_super
+            out/test_objc_stret
+            out/test_mmapfile
+            out/test_dirent
+            tests/android/data/x86_add3
+            tests/android/data/x86_hello
+            tests/android/data/x86_thr
+            tests/android/data/x86_bridge
+            tests/android/data/x86_bridge2
+            tests/android/data/x86_imp
+            tests/android/data/x86_objc
+            tests/android/data/x86_objc_cls
+            tests/android/data/x86_mmap
+            tests/android/data/x86_io
+            tests/android/data/x86_ptrtest
+            tests/android/data/dytest
+            tests/android/data/x86_vararg
+            tests/android/data/x86_va1
+            tests/android/data/x86_objc_class
+            tests/android/data/x86_objc_super
+            tests/android/data/x86_objc_stret
+            tests/android/data/x86_mmapfile
+            tests/android/data/x86_dirent
+
+  linux-arm-run:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang
+        run: |
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none update || true
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends clang || true
+          clang --version | head -1
+
+      - name: Build and run the x86_64 smoke tests on ARM64 Linux
+        run: |
+          set -e
+          OUT="$PWD/linux-out"
+          mkdir -p "$OUT/obj"
+          FLAGS="-target aarch64-linux-gnu -march=armv8.1-a -fPIC -O2 -Iinclude"
+          # the module list comes from scripts/build-android.sh, never a hand-kept copy
+          SRCS=$(sed -n 's/^SRCS="\([^"]*\)"$/\1/p' scripts/build-android.sh | head -1)
+          echo "modules: $SRCS"
+          for f in $SRCS; do
+            clang $FLAGS -c "src/$f.c" -o "$OUT/obj/$f.o"
+          done
+          python3 tools/macho2elf.py src/leaf.s "$OUT/leaf_elf.s"
+          clang $FLAGS -c "$OUT/leaf_elf.s" -o "$OUT/obj/leaf.o"
+          python3 tools/macho2elf.py src/abicall.s "$OUT/abicall_elf.s"
+          clang $FLAGS -c "$OUT/abicall_elf.s" -o "$OUT/obj/abicall.o"
+          clang -target aarch64-linux-gnu -march=armv8.1-a -shared -fPIC -o "$OUT/libocerz.so" "$OUT/obj"/*.o -lm
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/run_hello" tests/android/run_hello.c -ldl
+          "$OUT/run_hello" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_hello" | tee out.txt
+          grep -q "hello from x86_64 on Android" out.txt
+          echo "SMOKE OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_tso" tests/android/test_tso.c -ldl
+          for m in adaptive relaxed ordered; do
+            "$OUT/test_tso" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_hello" "$m" | tee "tso-$m.txt"
+            grep -q "exit=0" "tso-$m.txt"
+          done
+          echo "TSO OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_tso_mt" tests/android/test_tso_mt.c -ldl
+          "$OUT/test_tso_mt" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_hello" adaptive | tee "mt-adaptive.txt"
+          grep -q "before=5 after=6" "mt-adaptive.txt"
+          "$OUT/test_tso_mt" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_hello" relaxed | tee "mt-relaxed.txt"
+          grep -q "before=5 after=5" "mt-relaxed.txt"
+          echo "TSO MT OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/run_thr" tests/android/run_thr.c -ldl
+          "$OUT/run_thr" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_thr" | tee thr.txt
+          grep -q "^T1$" thr.txt
+          grep -q "^T2$" thr.txt
+          echo "THREAD OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_bridge" tests/android/test_bridge.c -ldl
+          "$OUT/test_bridge" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_bridge2" | tee bridge.txt
+          grep -q "exit code 0" bridge.txt
+          echo "BRIDGE OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_imports" tests/android/test_imports.c -ldl
+          "$OUT/test_imports" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_imp" | tee imports.txt
+          grep -q "exit code 5" imports.txt
+          echo "IMPORTS OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_bulk" tests/android/test_bulk.c -ldl
+          "$OUT/test_bulk" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_imp" | tee bulk.txt
+          grep -q "bulk: ok=500" bulk.txt
+          grep -q "exit code 5" bulk.txt
+          echo "BULK OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_objc" tests/android/test_objc.c -ldl
+          "$OUT/test_objc" "$OUT/libocerz.so" | tee objc.txt
+          grep -q "rax=142" objc.txt
+          echo "OBJC OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_objc_fe" tests/android/test_objc_fe.c -ldl
+          "$OUT/test_objc_fe" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_objc" | tee objc_fe.txt
+          grep -q "exit code 14" objc_fe.txt
+          echo "OBJC FE OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_objc_cls" tests/android/test_objc_cls.c -ldl
+          "$OUT/test_objc_cls" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_objc_cls" | tee objc_cls.txt
+          grep -q "exit code 8" objc_cls.txt
+          echo "OBJC CLS OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_objc_order" tests/android/test_objc_order.c -ldl
+          "$OUT/test_objc_order" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_objc" | tee objc_order.txt
+          grep -q "exit code 14" objc_order.txt
+          echo "OBJC ORDER OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_mmap" tests/android/test_mmap.c -ldl
+          "$OUT/test_mmap" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_mmap" | tee mmap.txt
+          grep -q "exit 90" mmap.txt
+          echo "MMAP OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_io" tests/android/test_io.c -ldl
+          "$OUT/test_io" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_io" | tee io.txt
+          grep -q "exit 2" io.txt
+          echo "IO OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_ptr2" tests/android/test_ptr2.c -ldl
+          "$OUT/test_ptr2" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_ptrtest" | tee ptr2.txt
+          grep -q "saw 'hi'" ptr2.txt
+          echo "PTR OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_dylib_run" tests/android/test_dylib_run.c -ldl
+          "$OUT/test_dylib_run" "$OUT/libocerz.so" "$PWD/tests/android/data/dytest/main_dylib" | tee dylib.txt
+          grep -q "exit 42" dylib.txt
+          echo "DYLIB OK"
+          clang -target aarch64-linux-gnu -O2 -c tests/android/src/host_vfmt_stub.s -o "$OUT/host_vfmt_stub.o"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_vararg" tests/android/test_vararg.c "$OUT/host_vfmt_stub.o" -ldl
+          "$OUT/test_vararg" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_vararg" | tee vararg.txt
+          grep -q "exit 4" vararg.txt
+          echo "VARARG OK"
+          clang -target aarch64-linux-gnu -O2 -c tests/android/src/host_va1_stub.s -o "$OUT/host_va1_stub.o"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_va1" tests/android/test_va1.c "$OUT/host_va1_stub.o" -ldl
+          "$OUT/test_va1" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_va1" | tee va1.txt
+          grep -q "exit 169" va1.txt
+          echo "VA1 OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_objc_class" tests/android/test_objc_class.c -ldl
+          "$OUT/test_objc_class" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_objc_class" | tee objc_class.txt
+          grep -q "callbacks add=10(want 10) twice=14(want 14) plusOne=8(want 8)" objc_class.txt
+          grep -q "\[exit code 0\] want 0" objc_class.txt
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_mmapfile" tests/android/test_mmapfile.c -ldl
+          "$OUT/test_mmapfile" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_mmapfile" | tee mmapfile.txt
+          grep -q "exit 65" mmapfile.txt
+          echo "MMAPFILE OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_dirent" tests/android/test_dirent.c -ldl
+          "$OUT/test_dirent" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_dirent" | tee dirent.txt
+          grep -q "exit 1" dirent.txt
+          echo "DIRENT OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_objc_super" tests/android/test_objc_super.c -ldl
+          "$OUT/test_objc_super" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_objc_super" | tee objc_super.txt
+          grep -q "\[exit code 0\] want 0" objc_super.txt
+          echo "OBJC SUPER OK"
+          clang -target aarch64-linux-gnu -O2 -o "$OUT/test_objc_stret" tests/android/test_objc_stret.c -ldl
+          "$OUT/test_objc_stret" "$OUT/libocerz.so" "$PWD/tests/android/data/x86_objc_stret" | tee objc_stret.txt
+          grep -q "\[exit code 11\] want 11" objc_stret.txt
+          echo "OBJC STRET OK"
+          echo "OBJC CLASS OK"
